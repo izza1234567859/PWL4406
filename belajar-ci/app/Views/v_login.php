@@ -6,7 +6,7 @@ $username = [
     'id' => 'username',
     'class' => 'form-control',
     'required' => true,
-    'minlength' => 6
+    'minlength' => '6'
 ];
 
 $password = [
@@ -14,7 +14,7 @@ $password = [
     'id' => 'password',
     'class' => 'form-control',
     'required' => true,
-    'minlength' => 7
+    'minlength' => '7' 
 ];
 ?>
 <section class="section register min-vh-100 d-flex flex-column align-items-center justify-content-center py-4">

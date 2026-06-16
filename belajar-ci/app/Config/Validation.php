@@ -1,22 +1,41 @@
 <?php
-$nama = $_POST['nama'];
-$email = $_POST['email'];
 
-if (empty($nama)) {
-    $error_nama = "Nama harus diisi.";
-} else {
-    $error_nama = "";
-}
+namespace Config;
 
-if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-    $error_email = "Format email tidak valid.";
-} else {
-    $error_email = "";
-}
+use CodeIgniter\Config\BaseConfig;
+use CodeIgniter\Validation\StrictRules\CreditCardRules;
+use CodeIgniter\Validation\StrictRules\FileRules;
+use CodeIgniter\Validation\StrictRules\FormatRules;
+use CodeIgniter\Validation\StrictRules\Rules;
 
-if ($error_nama || $error_email) {
-    // Tampilkan pesan kesalahan
-} else {
-    // Proses data form
+class Validation extends BaseConfig
+{
+    // Setup
+    public array $ruleSets = [
+        Rules::class,
+        FormatRules::class,
+        FileRules::class,
+        CreditCardRules::class,
+    ];
+
+    public array $templates = [
+        'list'   => 'CodeIgniter\Validation\Views\list',
+        'single' => 'CodeIgniter\Validation\Views\single',
+    ];
+
+ 
+    public array $formUserRules = [
+        'nama'  => 'required',
+        'email' => 'required|valid_email',
+    ];
+
+    public array $formUserRules_errors = [
+        'nama' => [
+            'required' => 'Nama wajib diisi.',
+        ],
+        'email' => [
+            'required'    => 'Email tidak boleh kosong.',
+            'valid_email' => 'Format penulisan email salah.',
+        ],
+    ];
 }
-?>

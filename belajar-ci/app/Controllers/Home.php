@@ -8,15 +8,26 @@ class Home extends BaseController
 {
     protected $productModel;
 
-    function __construct()
-    {
+    function __construct(){
+        helper(['number', 'form']);
         $this->productModel = new ProductModel();
-    } 
-
+    }
+    
     public function index(): string
     {
-        return view('v_home', [
-            'products' => $this->productModel->findAll()
-        ]);
+        $products = $this->productModel->findAll();
+        $data['products'] = $products;
+
+        return view('v_home', $data);
+    }
+
+    public function faq()
+    {
+        return view('v_faq');
+    }
+
+    public function profile(): string
+    {
+        return view('v_profile');
     }
 }

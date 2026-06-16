@@ -24,18 +24,20 @@ class AuthController extends BaseController
                 'username' => 'required|min_length[6]',
                 'password' => 'required|min_length[7]|numeric',
             ];
-
+            
             if ($this->validate($rules)) {
-            $username = $this->request->getVar('username');
-            $password = $this->request->getVar('password');
+                $username = $this->request->getVar('username');
+                $password = $this->request->getVar('password');
 
-            $dataUser = $this->userModel ->where(['username' => $username])->first();
-
+                $dataUser = $this->userModel ->where(['username' => $username])->first();
+            
             if ($dataUser) {
-	            if (password_verify($password, $dataUser['password'])) {
+	        if (password_verify($password, $dataUser['password'])) {
                     session()->set([
                         'username' => $dataUser['username'],
                         'role' => $dataUser['role'],
+                        'email'      => 'april@example.com', 
+                        'login_time' => date('d M Y, H:i'),
                         'isLoggedIn' => TRUE
                     ]);
 
@@ -48,11 +50,11 @@ class AuthController extends BaseController
                 session()->setFlashdata('failed', 'Username Tidak Ditemukan');
                 return redirect()->back();
             }
+            } else {
+                session()->setFlashdata('failed', $this->validator->listErrors());
+                return redirect()->back();
+            }
         } else {
-            session()->setFlashdata('failed', $this->validator->listErrors());
-            return redirect()->back();
-        }
-    } else {
             return view('v_login');
     }
 }
