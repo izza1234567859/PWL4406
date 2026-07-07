@@ -1,109 +1,252 @@
 <?php
 
-namespace App\Controllers\Api;
-
+namespace App\Controllers;
 use App\Controllers\BaseController;
 use CodeIgniter\HTTP\ResponseInterface;
- 
+use App\Services\RajaOngkirService;
 use App\Models\TransactionModel;
 use App\Models\TransactionDetailModel;
+    class TransaksiController extends BaseController
+    {
+        protected $cart;
+        protected $transactionModel;
+        protected $transactionDetailModel;
 
-class TransaksiController extends BaseController
-{
-    protected $transactionModel;
-    protected $transactionDetailModel;
-    private $token;
+        public function __construct()
+        {   
+            $this->cart = service('cart');
+            $this->transactionModel = new TransactionModel();
+            $this->transactionDetailModel = new TransactionDetailModel(); 
+            helper(['number']);
+        }
 
-    function __construct()
+        // TAMPILKAN KERANJANG
+        public function index()
+        {
+            helper(['form', 'number']);
+        $data = [
+        'items' => $this->cart->contents(),
+        'total' => $this->cart->total()
+    ];
+
+            return view('v_keranjang', $data);
+        }
+        // TAMBAH KE CART
+        public function cart_add()
+        {
+            $this->cart->insert([
+                'id'    => $this->request->getPost('id'),
+                'qty'   => 1,
+                'price' => $this->request->getPost('harga'),
+                'name'  => $this->request->getPost('nama'),
+                'options' => [
+                    'foto' => $this->request->getPost('foto')
+                ]
+            ]);
+
+            session()->setFlashdata(
+                'success',
+                'Produk berhasil ditambahkan ke keranjang.'
+            );
+
+            return redirect()->to(base_url('/'));
+        }
+        public function cart_edit()
+    {
+        $i = 1;
+        foreach ($this->cart->contents() as $item) {
+            $qty = $this->request->getPost('qty' . $i++);
+
+            $this->cart->update([
+                'rowid' => $item['rowid'],
+                'qty'   => $qty
+            ]);
+        }
+
+        session()->setFlashdata(
+            'success',
+            'Keranjang berhasil diperbarui'
+        );
+        return redirect()->to(base_url('keranjang'));
+    }   
+        public function cart_delete($rowid)
+    {
+        $this->cart->remove($rowid);
+
+        session()->setFlashdata(
+            'success',
+            'Produk berhasil dihapus dari keranjang'
+        );
+
+        return redirect()->to(base_url('keranjang'));
+    }
+        public function cart_clear()
+    {
+        $this->cart->destroy();
+
+        session()->setFlashdata(
+            'success',
+            'Keranjang berhasil dikosongkan'
+        );
+
+        return redirect()->to(base_url('keranjang'));
+    }
+        public function checkout()
     {  
-        $this->transactionModel = new TransactionModel(); 
-        $this->transactionDetailModel = new TransactionDetailModel(); 
-        $this->token = env('MY_API_KEY');
+        helper(['form', 'number']);
+        
+        $data = [
+            'items' => $this->cart->contents(),
+            'total' => $this->cart->total() 
+        ];
+
+        return view('v_checkout', $data);
+    }   
+        public function destinations()
+    {
+        $search = $this->request->getGet('q'); 
+
+        $results = [
+            'id'   => $search,
+            'text' => $search
+        ];
+        $service = new RajaOngkirService();
+    $response = $service->getDestination($search);
+
+    $results = [];
+    $data = $response['data'] ?? [];
+
+    foreach ($data as $item) {
+        $results[] = [
+            'id'   => $item['id'],
+            'text' => $item['label']
+        ];
     }
 
-    private function authenticate()
+        return $this->response->setJSON([
+            'results' => $results
+        ]);
+    }
+        public function costs()
     {
-        $header = $this->request->getHeaderLine('Authorization');
+        $origin = '64999';
+        $destination = $this->request->getGet('destination');
+        $weight = '1000';
+        $courier = 'jne'; 
 
-        if (empty($header)) {
-            return false;
+        $service = new RajaOngkirService();
+        $response = $service->getCost($origin, $destination, $weight, $courier);
+
+        $results = [];
+        $data = $response['data'] ?? [];
+
+        foreach ($data as $item) {
+            $results[] = [
+                'service'     => $item['service'],
+                'description' => $item['description'],
+                'cost'        => $item['cost'],
+                'etd'         => $item['etd']
+            ];
         }
 
-        if (!preg_match('/Bearer\s+(.*)$/i', $header, $matches)) {
-            return false;
-        }
+        return $this->response->setJSON($results);
+    }
+   public function buy()
+{
 
-        return $matches[1] === $this->token;
+    helper('transaksi');
+
+    $cartItems = $this->cart->contents();
+
+    if (empty($cartItems)) {
+        return redirect()->back()->with('error', 'Keranjang kosong');
     }
 
-    private function unauthorized()
-    {
-        return $this->response
-                    ->setStatusCode(401)
-                    ->setJSON([
-                        'status'  => false,
-                        'message' => 'Unauthorized'
+    // HITUNG SUBTOTAL
+    $subtotal = 0;
+    foreach ($cartItems as $item) {
+        $subtotal += $item['qty'] * $item['price'];
+    }
+
+    // INPUT
+    $ongkir = (float) $this->request->getPost('layanan');
+    $kupon  = $this->request->getPost('kupon_code');
+
+    // 🔥 PASTIKAN FUNCTION INI ADA DI helper('transaksi')
+    $ppn        = hitung_ppn($subtotal);
+    $biayaAdmin = hitung_biaya_admin($subtotal);
+    $diskonData = hitung_diskon_kupon($subtotal, $kupon);
+
+    $diskonKupon = $diskonData['diskon'] ?? 0;
+    $kodeKupon   = $diskonData['kode'] ?? null;
+
+    // GRAND TOTAL
+    $grandTotal = $subtotal - $diskonKupon + $ppn + $biayaAdmin + $ongkir;
+
+    // DB TRANSACTION
+    $db = \Config\Database::connect();
+    $db->transStart();
+
+    // SIMPAN TRANSAKSI
+    $transactionId = $this->transactionModel->insert([
+        'username'      => $this->request->getPost('username'),
+        'alamat'        => $this->request->getPost('alamat'),
+        'ongkir'        => $ongkir,
+        'total_harga'   => $grandTotal,
+        'ppn'           => $ppn,
+        'biaya_admin'   => $biayaAdmin,
+        'kupon_code'    => $kodeKupon,
+        'diskon_kupon'  => $diskonKupon,
+        'status'        => 0,
+    ], true); // TRUE = langsung return insert ID
+
+    // SIMPAN DETAIL
+    foreach ($cartItems as $item) {
+        $this->transactionDetailModel->insert([
+            'transaction_id' => $transactionId,
+            'product_id'     => $item['id'],
+            'jumlah'         => $item['qty'],
+            'diskon'         => 0,
+            'subtotal_harga' => $item['qty'] * $item['price']
         ]);
     }
 
-    public function index()
+    $db->transComplete();
+
+    // CLEAR CART
+    $this->cart->destroy();
+
+    return redirect()->to(base_url('history'))
+        ->with('success', 'Pesanan berhasil dibuat');
+}
+        public function history()
     {
-        if (! $this->authenticate()) {
-            return $this->unauthorized();
-        }
+        $username = session()->get('username');
 
-        $start = $this->request->getGet('start');
-        $end   = $this->request->getGet('end'); 
+        $transactions = $this->transactionModel
+            ->where('username', $username)
+            ->orderBy('created_at', 'DESC')
+            ->findAll();
 
-        $page    = (int) ($this->request->getGet('page') ?? 1);
-        $perPage = (int) ($this->request->getGet('per_page') ?? 10);
-
-        // Query transaksi
-        $query = $this->transactionModel->orderBy('created_at', 'DESC');
-
-        if ($start && $end) {
-            $query->where('created_at >=', $start)->where('created_at <=', $end);
-        }
-        
-        // Pagination
-        $transactions = $query->paginate($perPage, 'default', $page);
-
-        // Ambil ID transaksi
         $transactionIds = [];
 
         if (!empty($transactions)) {
             $transactionIds = array_column($transactions, 'id');
         }
 
-        // Ambil detail + produk
         $products = [];
 
         if (!empty($transactionIds)) {
-            $products = $this->transactionDetailModel->getProductsByTransactionIds($transactionIds);
+            $products = $this->transactionDetailModel
+                ->getProductsByTransactionIds($transactionIds);
         }
 
-        // Inject detail ke transaksi
-        foreach ($transactions as $key => $trx) {
-            $transactions[$key]['details'] = $products[$trx['id']] ?? [];
-        }
+        $data = [
+            'username'     => $username,
+            'transactions' => $transactions,
+            'products'     => $products,
+        ];
 
-        // Pagination info
-        $pager = $this->transactionModel->pager;
-
-        return $this->response->setJSON([
-            'filter' => [
-                'start' => $start,
-                'end'   => $end,
-            ],
-            'data' => $transactions,
-            'pagination' => [
-                'current_page' => $page,
-                'per_page'     => $perPage,
-                'last_page'    => $pager->getPageCount(),
-                'total_data'   => $pager->getTotal(),
-                'has_next'     => $page < $pager->getPageCount(),
-                'has_prev'     => $page > 1,
-            ]
-        ]);
+        return view('v_history', $data);
     }
-}
+    }

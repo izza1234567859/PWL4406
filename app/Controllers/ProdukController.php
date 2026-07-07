@@ -35,70 +35,98 @@ class ProdukController extends BaseController
         ]);
     }
 
-    public function create()
-    {
-        if (!$this->authenticate()) {
-            return $this->unauthorized();
-        }
+ public function create()
+{
+    $data = [
+        'nama'   => $this->request->getPost('nama'),
+        'harga'  => $this->request->getPost('harga'),
+        'jumlah' => $this->request->getPost('jumlah'),
+    ];
 
-        $data = $this->request->getJSON(true);
+    $foto = $this->request->getFile('foto');
 
-        $this->model->insert($data);
+    if ($foto && $foto->isValid() && !$foto->hasMoved()) {
+        $namaFoto = $foto->getRandomName();
+        $foto->move(FCPATH . 'img', $namaFoto);
 
-        return $this->respondCreated([
-            'message' => 'Produk berhasil ditambahkan'
-        ]);
+        $data['foto'] = $namaFoto;
     }
 
-    public function edit($id)
-    {
-        $dataProduk = $this->productModel->find($id);
+    $this->productModel->insert($data);
 
-        $dataForm = [
-            'nama'   => $this->request->getPost('nama'),
-            'harga'  => $this->request->getPost('harga'),
-            'jumlah' => $this->request->getPost('jumlah') 
-        ];
+    return redirect()->to(base_url('produk'))
+                     ->with('success', 'Data berhasil ditambahkan');
+}
+public function edit($id)
+{
+    $dataProduk = $this->productModel->find($id);
 
-        if ($this->request->getPost('check') == 1) {
-            if ($dataProduk && isset($dataProduk['foto']) && $dataProduk['foto'] != '' && file_exists("img/" . $dataProduk['foto'])) {
-                unlink("img/" . $dataProduk['foto']);
-            }
+    $dataForm = [
+        'nama' => $this->request->getPost('nama'),
+        'harga' => $this->request->getPost('harga'),
+        'jumlah' => $this->request->getPost('jumlah') 
+    ];
 
-            $dataFoto = $this->request->getFile('foto');
-
-            if ($dataFoto && $dataFoto->isValid()) {
-                $fileName = $dataFoto->getRandomName();
-                $dataFoto->move('img/', $fileName);
-                
-                $dataForm['foto'] = $fileName;
-            }
+    if ($this->request->getPost('check') == 1) {
+        if ($dataProduk['foto'] != '' and file_exists("img/" . $dataProduk['foto'] . "")) {
+            unlink("img/" . $dataProduk['foto']);
         }
 
-        // Jalankan update untuk data Web Form
-        $this->productModel->update($id, $dataForm);
-        return redirect()->to(base_url('produk'))->with('success', 'Data berhasil diubah');
-    } 
+        $dataFoto = $this->request->getFile('foto');
 
-    public function update($id = null)
-    {
-        if (!$this->authenticate()) {
-            return $this->unauthorized();
+        if ($dataFoto->isValid()) {
+            $fileName = $dataFoto->getRandomName();
+            $dataFoto->move('img/', $fileName);
+            
+            $dataForm['foto'] = $fileName;
         }
-
-        if (!$this->model->find($id)) {
-            return $this->failNotFound('Produk tidak ditemukan');
-        }
-
-        $data = $this->request->getJSON(true);
-
-        $this->model->update($id, $data);
-
-        return $this->respond([
-            'message' => 'Produk berhasil diperbarui'
-        ]);
     }
 
+    $this->productModel->update($id, $dataForm);
+
+    return redirect('produk')->with('success', 'Data Berhasil Diubah');
+}
+
+public function update($id)
+{
+    $produk = $this->productModel->find($id);
+
+    if (!$produk) {
+        return redirect()->to(base_url('produk'))
+                         ->with('error', 'Produk tidak ditemukan');
+    }
+
+    $data = [
+        'nama'   => $this->request->getPost('nama'),
+        'harga'  => $this->request->getPost('harga'),
+        'jumlah' => $this->request->getPost('jumlah'),
+    ];
+
+    // Cek apakah user ingin mengganti foto
+    if ($this->request->getPost('check') == 1) {
+
+        $foto = $this->request->getFile('foto');
+
+        if ($foto && $foto->isValid() && !$foto->hasMoved()) {
+
+            // Hapus foto lama
+            if (!empty($produk['foto']) && file_exists(FCPATH . 'img/' . $produk['foto'])) {
+                unlink(FCPATH . 'img/' . $produk['foto']);
+            }
+
+            // Simpan foto baru
+            $namaFoto = $foto->getRandomName();
+            $foto->move(FCPATH . 'img', $namaFoto);
+
+            $data['foto'] = $namaFoto;
+        }
+    }
+
+    $this->productModel->update($id, $data);
+
+    return redirect()->to(base_url('produk'))
+                     ->with('success', 'Data berhasil diubah');
+}
     public function show($id = null)
     {
         if (!$this->authenticate()) {
